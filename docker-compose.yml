@@ -1,0 +1,21 @@
+# Self-hosted n8n for LendLoop workflows.
+# Secrets come from ./.env (see .env.example); nothing secret is stored in the workflow JSON.
+services:
+  n8n:
+    image: n8nio/n8n:1.80.0
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      # The Code nodes use Node's crypto module for HMAC signing and verification.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      # The workflows read the two LENDLOOP_* variables below through $env.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - LENDLOOP_WEBHOOK_SECRET=${LENDLOOP_WEBHOOK_SECRET:?set LENDLOOP_WEBHOOK_SECRET in .env}
+      - LENDLOOP_CONVEX_SITE_URL=${LENDLOOP_CONVEX_SITE_URL:?set LENDLOOP_CONVEX_SITE_URL in .env}
+      # Webhook URLs shown in the editor; set to your public URL (e.g. a tunnel) so Convex can reach n8n.
+      - WEBHOOK_URL=${N8N_PUBLIC_URL:-http://localhost:5678/}
+    volumes:
+      - ./n8n_data:/home/node/.n8n

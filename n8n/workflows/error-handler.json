@@ -1,0 +1,47 @@
+{
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a7585c22-5138-599a-a761-4412a1852faa",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs whenever a LendLoop workflow fails, so failures are never silent.\n// In production, send this to Slack / email / an incident channel instead of the log.\nconst { execution, workflow } = $input.first().json;\nconst summary = {\n  workflow: workflow && workflow.name,\n  failedNode: execution && execution.lastNodeExecuted,\n  message: execution && execution.error && execution.error.message,\n  executionUrl: execution && execution.url,\n  at: new Date().toISOString(),\n};\nconsole.error('[LendLoop] workflow failure', JSON.stringify(summary));\nreturn [{ json: summary }];"
+      },
+      "id": "101ca56b-f2b3-542d-88d9-fabf22273068",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

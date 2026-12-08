@@ -1,0 +1,187 @@
+{
+  "name": "LendLoop - Request notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-event",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "6c3eb542-3ddb-5cde-8051-9635ac45d782",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "2143dc68-128c-5af0-982a-9a1b2831f898"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the HMAC signature Convex put on this request, then de-duplicate.\n// Canonical string: `${timestamp}.${rawBody}`; secret comes from the environment, never from this file.\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst timestamp = headers['x-lendloop-timestamp'];\nconst signature = headers['x-lendloop-signature'] || '';\n\nconst fail = (reason) => [{ json: { valid: false, reason } }];\nif (!secret) return fail('LENDLOOP_WEBHOOK_SECRET is not set');\nif (!item.binary || !item.binary.data) return fail('raw body missing (enable the Raw Body option)');\nconst rawBody = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n\nconst ts = Number(timestamp);\nif (!Number.isInteger(ts) || Math.abs(Date.now() / 1000 - ts) > 300) return fail('stale or missing timestamp');\n\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(signature);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return fail('bad signature');\n\nconst payload = JSON.parse(rawBody);\n\n// Idempotency: Convex may retry a delivery whose response got lost. Remember the\n// last 500 keys (workflow static data persists for active, production runs).\nconst store = $getWorkflowStaticData('global');\nstore.seenKeys = store.seenKeys || [];\nconst duplicate = store.seenKeys.includes(payload.idempotencyKey);\nif (!duplicate) {\n  store.seenKeys.push(payload.idempotencyKey);\n  if (store.seenKeys.length > 500) store.seenKeys = store.seenKeys.slice(-500);\n}\nreturn [{ json: { valid: true, duplicate, payload } }];"
+      },
+      "id": "fe212297-5f5a-5ae1-94a5-1dbbaabd4613",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "f9532af6-c8d7-53ed-9f1e-7615fa9fbd1f",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the event into a message. Uses only the fields Convex sent for this purpose.\nconst { payload, duplicate } = $input.first().json;\nconst lines = {\n  requested: `${payload.otherPartyName} would like to borrow your ${payload.toolName} from ${payload.startDate} to ${payload.endDate}.`,\n  approved: `${payload.otherPartyName} approved your request for the ${payload.toolName} (${payload.startDate} to ${payload.endDate}).`,\n  declined: `${payload.otherPartyName} declined your request for the ${payload.toolName}.`,\n  cancelled: `${payload.otherPartyName} cancelled their request for your ${payload.toolName}.`,\n  returned: `The ${payload.toolName} loan is closed. Thanks for returning it!`,\n};\nreturn [{ json: {\n  duplicate,\n  idempotencyKey: payload.idempotencyKey,\n  to: payload.recipient.email,\n  subject: `LendLoop: request ${payload.event}`,\n  text: `Hi ${payload.recipient.name}, ${lines[payload.event] || 'your loan was updated.'}`,\n} }];"
+      },
+      "id": "ec6a6781-52aa-5dd0-8203-d9c27cce212d",
+      "name": "Build notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock delivery: logs the notification instead of sending it.\n// Swap this node for an Email / Slack / Discord node in production.\nconst msg = $input.first().json;\nif (msg.duplicate) {\n  console.log(`[LendLoop] duplicate ${msg.idempotencyKey}, skipped`);\n} else if (!msg.to) {\n  throw new Error(`No email address for ${msg.idempotencyKey}`);\n} else {\n  console.log(`[LendLoop] notify ${msg.to}: ${msg.subject} | ${msg.text}`);\n}\nreturn [{ json: { received: true, duplicate: msg.duplicate } }];"
+      },
+      "id": "046a7b6a-be40-5d81-89ba-10fa7fe58a5f",
+      "name": "Deliver notification (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "d4a457e4-dcd2-5b65-8050-8e876a4133e8",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"unauthorized\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "c155cb6a-873d-5c6d-b158-0e95cce6d2a4",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Build notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build notification": {
+      "main": [
+        [
+          {
+            "node": "Deliver notification (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deliver notification (mock)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  },
+  "active": false,
+  "pinData": {}
+}

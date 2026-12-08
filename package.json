@@ -1,0 +1,27 @@
+{
+  "name": "lendloop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LendLoop: a neighborhood tool-lending board with automated n8n workflows (Next.js + Clerk + Convex + n8n).",
+  "scripts": {
+    "dev": "next dev",
+    "convex": "convex dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p convex",
+    "test": "node --test --experimental-strip-types tests/*.test.ts"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "^6.39.11",
+    "convex": "^1.51.1",
+    "next": "^15.5.29",
+    "react": "~19.2.3",
+    "react-dom": "~19.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}
